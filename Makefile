@@ -6,7 +6,7 @@ LEGACY_PY ?= python3
 RATCHET := python3 scripts/tdd/ratchet.py
 
 .PHONY: help deps tools test test-all lint lint-server lint-linux lint-web lint-workflows lint-design lint-android lint-swift lint-egress \
-	test-server test-linux test-legacy test-web test-policy \
+	test-server test-linux test-legacy test-web test-policy test-release \
 	test-server-full test-legacy-cov test-web-cov test-e2e test-android test-macos ratchet
 
 help:
@@ -55,7 +55,7 @@ lint-swift:
 	else echo "SKIP swiftlint: not installed (CI runs it; brew install swiftlint)"; fi
 
 # ---- fast suite -------------------------------------------------------------------------
-test: lint test-server test-linux test-legacy test-web test-policy
+test: lint test-server test-linux test-legacy test-web test-policy test-release
 
 # `integration` is added automatically to every test that needs Postgres (server/tests/conftest.py)
 test-server:
@@ -70,6 +70,10 @@ test-legacy:
 
 test-web:
 	cd web && npm test
+
+# The Forgejo release PR and tag script (replaces release-please). Stdlib only.
+test-release:
+	python3 -m unittest discover -s scripts/release
 
 test-policy: tools
 	scripts/tdd/check-deploy.sh
