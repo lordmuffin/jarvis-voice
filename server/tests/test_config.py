@@ -104,3 +104,8 @@ def test_an_unknown_timezone_is_refused_at_startup(bad: str) -> None:
 
 def test_a_real_timezone_is_kept() -> None:
     assert Settings(timezone="America/Chicago").timezone == "America/Chicago"
+
+
+def test_dispatch_jobs_pull_with_the_registry_secret_by_default() -> None:
+    assert Settings().dispatch_image_pull_secret == "jarvis-live-registry-pull"
+    assert Settings(dispatch_image_pull_secret="").dispatch_image_pull_secret == ""

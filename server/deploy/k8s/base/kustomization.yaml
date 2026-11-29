@@ -15,6 +15,7 @@ resources:
   - onepassword-items.yaml
   - secret-oidc.yaml
   - owner-email.yaml
+  - registry-pull.yaml
   - configmap.yaml
   - pvc-data.yaml
   - pvc-outbox.yaml

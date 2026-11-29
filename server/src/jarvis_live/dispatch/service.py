@@ -320,6 +320,7 @@ class DispatchService:
                 mirror_pvc=self._cfg.dispatch_mirror_pvc,
                 postgres_image=self._cfg.dispatch_postgres_image,
                 node_selector=_node_selector(self._cfg.dispatch_node_selector),
+                image_pull_secret=self._cfg.dispatch_image_pull_secret,
             )
             prompt = item.prompt_md
             if run.guidance is not None:
