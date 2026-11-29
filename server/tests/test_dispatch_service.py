@@ -103,7 +103,7 @@ async def test_a_dispatch_is_queued_then_started_as_a_job(rig: Rig) -> None:
     assert secret["prompt.md"].startswith("You are working in the GitHub repository")
     job = rig.kube.jobs[run.job_name]
     containers = job["spec"]["template"]["spec"]["initContainers"]
-    assert containers[0]["image"] == "ghcr.io/lordmuffin/jarvis-dispatch-runner:sha-abc1234"
+    assert containers[0]["image"] == "git.apj.dev/lordmuffin/jarvis-dispatch-runner:sha-abc1234"
     # The Secret is owned by the Job, so it goes when the Job does.
     name, patch = rig.kube.patches[0]
     assert name == run.job_name
