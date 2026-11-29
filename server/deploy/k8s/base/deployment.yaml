@@ -62,7 +62,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: jarvis-live
-          image: git.apj.dev/lordmuffin/jarvis-live:0.41.0 # x-release-please-version
+          image: git.apj.dev/lordmuffin/jarvis-live:0.42.0 # x-release-please-version
           envFrom:
             - configMapRef:
                 name: jarvis-live-config

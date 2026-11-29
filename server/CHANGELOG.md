@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.42.0](https://git.apj.dev/lordmuffin/jarvis-voice/compare/server-v0.41.0...server-v0.42.0) (2026-11-29)
+
+
+### Features
+
+* **server:** pull our images from git.apj.dev with a registry Secret ([2514b3c](https://git.apj.dev/lordmuffin/jarvis-voice/commit/2514b3c149363880d7c005fddb33676040fd3738))
+* **server:** Flux tenant entries for live and lab, with the absorbed objects ([4216006](https://git.apj.dev/lordmuffin/jarvis-voice/commit/4216006a16a53380d5bffb1f49e019e597a3e0b9))
+* **server:** ready the channel overlays for the Flux tenant stubs ([91c96b8](https://git.apj.dev/lordmuffin/jarvis-voice/commit/91c96b87a947c2013a3381d1c6fac32115283d74))
+* **server:** publish notes to Forgejo as well as GitHub ([c756787](https://git.apj.dev/lordmuffin/jarvis-voice/commit/c756787d3dbaa4a8634c28f916039606434567e6))
+
+
+### Documentation
+
+* **server:** Flux tenant layout and the platform handoff for the swap ([a134a43](https://git.apj.dev/lordmuffin/jarvis-voice/commit/a134a433491887751927b169fca9d40625463269))
+
 ## [0.41.0](https://github.com/lordmuffin/jarvis-voice/compare/server-v0.40.0...server-v0.41.0) (2026-11-05)
 
 
