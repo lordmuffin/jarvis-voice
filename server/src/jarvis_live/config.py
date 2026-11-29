@@ -278,6 +278,9 @@ class Settings(BaseSettings):
     dispatch_repos: str = ""
     # The runner image. Unset: the runner built from this server's commit (GIT_SHA).
     dispatch_image: str = ""
+    # The Secret (kubernetes.io/dockerconfigjson) the Job pulls the runner image with:
+    # git.apj.dev needs sign-in to pull. Empty: no imagePullSecrets.
+    dispatch_image_pull_secret: str = "jarvis-live-registry-pull"
     git_sha: str = ""  # baked into the image at build time
     dispatch_model: str = "claude-sonnet-5-5"
     dispatch_max_concurrent: int = 1  # runs share the Claude subscription's usage limits

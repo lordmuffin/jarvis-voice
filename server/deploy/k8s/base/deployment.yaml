@@ -35,6 +35,9 @@ spec:
       # this namespace and nothing else; its token is how the app reaches the API.
       serviceAccountName: jarvis-live
       automountServiceAccountToken: true
+      # git.apj.dev needs sign-in to pull (registry-pull.yaml).
+      imagePullSecrets:
+        - name: jarvis-live-registry-pull
       # Single replica on an RWO volume: losing the node is losing the service, so
       # only the critical-stateful allowlist (the six lxc-k3s2-* nodes; never a
       # bare-metal GPU host) is eligible. np-home-homelab docs/node-scheduling.md §1.

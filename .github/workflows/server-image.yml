@@ -21,7 +21,8 @@ name: Server Image
 # Forgejo. Job containers have no Docker socket (homelab-gitops docs/forgejo.md), so images
 # are built with buildctl on the in-cluster rootless buildkitd over mutual TLS
 # (homelab-gitops docs/buildkit.md; the same shape as lordmuffin/tether's `image` job) and
-# pushed to the Forgejo registry, which the cluster pulls from without credentials. The
+# pushed to the Forgejo registry. It needs sign-in to pull: pods use the
+# jarvis-live-registry-pull Secret (server/deploy/k8s/base/registry-pull.yaml). The
 # smoke tests run inside the pushed image as a job container. Channel moves are
 # scripts/deploy-channel.sh; a retag is a manifest copy through the registry API.
 # Secrets: BUILDKIT_CA, BUILDKIT_CERT, BUILDKIT_KEY (buildkitd client cert) and
@@ -160,7 +161,7 @@ jobs:
           fi
 
           # The dispatch runner, same commit and tag as the server, which runs it by that
-          # tag (JARVIS_LIVE_GIT_SHA). The cluster pulls it without credentials.
+          # tag (JARVIS_LIVE_GIT_SHA), pulling it with the same registry Secret.
           if [ "$PUSH" = true ] && exists "$RUNNER_TAG"; then
             echo "$RUNNER_TAG already exists; not rebuilding." | tee -a "$GITHUB_STEP_SUMMARY"
           else
@@ -180,7 +181,8 @@ jobs:
 
   # The smoke tests, inside the images just pushed (job containers: there is no Docker
   # daemon to `docker run` them). Lab only gets images that passed. Run as root, because
-  # the runner writes its step scripts into the container.
+  # the runner writes its step scripts into the container. git.apj.dev needs sign-in to
+  # pull, so the runner's dind logs in with REGISTRY_TOKEN.
   smoke:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
@@ -188,6 +190,9 @@ jobs:
     timeout-minutes: 10
     container:
       image: ${{ needs.build.outputs.image }}
+      credentials:
+        username: lordmuffin
+        password: ${{ secrets.REGISTRY_TOKEN }}
       options: --user 0:0
     env:
       JARVIS_LIVE_DATA_DIR: /tmp/data
@@ -209,6 +214,9 @@ jobs:
     timeout-minutes: 10
     container:
       image: ${{ needs.build.outputs.runner }}
+      credentials:
+        username: lordmuffin
+        password: ${{ secrets.REGISTRY_TOKEN }}
       options: --user 0:0
     steps:
       - name: The runner has its tools and prints usage without a step

@@ -40,6 +40,9 @@ spec:
         spec:
           restartPolicy: Never
           automountServiceAccountToken: false
+          # The Deployment's image, from git.apj.dev, which needs sign-in (registry-pull.yaml).
+          imagePullSecrets:
+            - name: jarvis-live-registry-pull
           # The data volumes are RWO NFS, so the backup can only start on the app's node: the
           # node rule alone once left it waiting an hour for a detach on another node. If the
           # app is down at 03:00, it waits for it, inside activeDeadlineSeconds.

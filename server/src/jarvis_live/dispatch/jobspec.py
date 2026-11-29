@@ -37,6 +37,7 @@ class RunSpec:
     mirror_pvc: str
     postgres_image: str
     node_selector: dict[str, str]
+    image_pull_secret: str = ""  # Secret for pulling `image` (git.apj.dev needs sign-in)
 
     @property
     def job_name(self) -> str:
@@ -178,6 +179,8 @@ def job_manifest(spec: RunSpec) -> dict[str, Any]:
             {"name": "pgrun", "emptyDir": {"medium": "Memory", "sizeLimit": "16Mi"}},
         ],
     }
+    if spec.image_pull_secret:
+        pod["imagePullSecrets"] = [{"name": spec.image_pull_secret}]
     return {
         "apiVersion": "batch/v1",
         "kind": "Job",
