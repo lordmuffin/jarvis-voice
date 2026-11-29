@@ -299,6 +299,14 @@ class RealConfig(unittest.TestCase):
         self.assertEqual(fr.set_marker_versions(text, manifest["server"]), text)
         self.assertNotEqual(fr.set_marker_versions(text, "99.0.0"), text)
 
+    def test_workflow_sets_up_python_before_the_script(self) -> None:
+        # The script needs Python 3.11+ (datetime.UTC); the runner image's python3 may be older.
+        text = (ROOT / ".github/workflows/release-please.yml").read_text()
+        setup = text.find("uses: actions/setup-python@")
+        self.assertNotEqual(setup, -1, "Release PR workflow does not set up Python")
+        self.assertLess(setup, text.find("forgejo_release.py tag"))
+        self.assertIn('python-version: "3.12"', text)
+
 
 if __name__ == "__main__":
     unittest.main()

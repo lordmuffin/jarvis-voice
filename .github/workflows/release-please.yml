@@ -35,6 +35,10 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           token: ${{ secrets.RELEASE_TOKEN }}
+      # The script needs Python 3.11+ (datetime.UTC); don't rely on the runner image's python3.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Tag merged releases
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
