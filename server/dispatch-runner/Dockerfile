@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # jarvis-dispatch runner: one image for the three steps of a dispatch Job (runner.py).
-# Built by the Server Image workflow as ghcr.io/lordmuffin/jarvis-dispatch-runner:sha-<7>,
+# Built by the Server Image workflow as git.apj.dev/lordmuffin/jarvis-dispatch-runner:sha-<7>,
 # the same commit as the server that starts it (JARVIS_LIVE_GIT_SHA). linux/amd64 only.
 #
 # Carries what Claude Code needs to work on the allowlisted repos: git, Node 22, Python 3
