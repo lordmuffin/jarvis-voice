@@ -341,9 +341,7 @@ class Settings(BaseSettings):
     @property
     def publish_enabled(self) -> bool:
         if self.publish_provider == "forgejo":
-            return bool(
-                self.publish_repo and self.forgejo_url and self.publish_forgejo_token_file
-            )
+            return bool(self.publish_repo and self.forgejo_url and self.publish_forgejo_token_file)
         return bool(self.publish_repo and self.github_token_file)
 
     @field_validator("environment")
