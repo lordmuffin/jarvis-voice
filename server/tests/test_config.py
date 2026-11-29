@@ -90,7 +90,7 @@ def test_dispatch_repos_default_to_the_work_repos_and_may_narrow_them() -> None:
 def test_dispatch_image_follows_the_server_commit_unless_set() -> None:
     assert Settings(git_sha="").dispatch_runner_image == ""
     assert Settings(git_sha="0123456789abcdef").dispatch_runner_image == (
-        "ghcr.io/lordmuffin/jarvis-dispatch-runner:sha-0123456"
+        "git.apj.dev/lordmuffin/jarvis-dispatch-runner:sha-0123456"
     )
     pinned = Settings(git_sha="0123456789", dispatch_image="ghcr.io/x/runner:1.2.3")
     assert pinned.dispatch_runner_image == "ghcr.io/x/runner:1.2.3"
