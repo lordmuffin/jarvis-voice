@@ -17,7 +17,7 @@ entry is this repo's:
 - an egress allowance for every workload but dispatch runs, because the stub adds
   default-deny egress to the namespace.
 
-Ported from np-home-homelab tests/tdd/test_jarvis_live_observability.py and
+Run by scripts/tdd/check-deploy.sh (make test-policy). Ported from np-home-homelab tests/tdd/test_jarvis_live_observability.py and
 test_jarvis_live_stream_ingest.py, for the parts whose manifests moved here.
 """
 
@@ -34,7 +34,7 @@ from typing import Any
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "server/deploy"
 FLUX = DEPLOY / "flux/k3s2"
 K8S = DEPLOY / "k8s"
@@ -110,6 +110,10 @@ class Entries(unittest.TestCase):
                 self.assertIs(spec["prune"], True)
                 self.assertIs(spec["wait"], False)
                 self.assertEqual(spec["interval"], "10m0s")
+                # The flux-system dependsOn (postgres-cluster, secrets, ...) can't be expressed
+                # from a tenant, so a cold start retries every 2m instead of every 10m.
+                self.assertEqual(spec["retryInterval"], "2m0s")
+                self.assertNotIn("dependsOn", spec)
 
     def test_inside_the_tenant_guardrails(self) -> None:
         for channel, (tenant, _) in CHANNELS.items():
