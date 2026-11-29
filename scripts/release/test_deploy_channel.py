@@ -215,5 +215,35 @@ class ImageName(unittest.TestCase):
             self.assertNotIn("ghcr.io/lordmuffin", self.read(rel), rel)
 
 
+class PullSecret(unittest.TestCase):
+    """git.apj.dev needs sign-in to pull (homelab-gitops docs/forgejo-repo-migration.md D1), so
+    every pod that runs our images names the pull Secret, and CI's job containers log in."""
+
+    SECRET = "jarvis-live-registry-pull"
+
+    def read(self, rel: str) -> str:
+        return (ROOT / rel).read_text()
+
+    def test_the_secret_comes_from_1password_as_dockerconfigjson(self) -> None:
+        item = self.read("server/deploy/k8s/base/registry-pull.yaml")
+        self.assertIn("kind: OnePasswordItem", item)
+        self.assertIn(f"  name: {self.SECRET}\n", item)
+        self.assertIn(f'itemPath: "vaults/HomeLab/items/{self.SECRET}"', item)
+        self.assertIn("type: kubernetes.io/dockerconfigjson", item)
+        self.assertIn("  - registry-pull.yaml\n", self.read("server/deploy/k8s/base/kustomization.yaml"))
+
+    def test_pods_running_our_image_name_it(self) -> None:
+        for rel in ("server/deploy/k8s/base/deployment.yaml", "server/deploy/k8s/base/cronjob-backup.yaml"):
+            self.assertRegex(
+                self.read(rel), rf"imagePullSecrets:\n\s+- name: {self.SECRET}\n", rel
+            )
+        self.assertIn(f'dispatch_image_pull_secret: str = "{self.SECRET}"', self.read("server/src/jarvis_live/config.py"))
+
+    def test_smoke_jobs_log_in_to_pull(self) -> None:
+        wf = self.read(".github/workflows/server-image.yml")
+        creds = "      credentials:\n        username: lordmuffin\n        password: ${{ secrets.REGISTRY_TOKEN }}\n"
+        self.assertEqual(wf.count(creds), 2, "smoke and smoke-runner")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,6 @@
 """The Job a dispatch runs as: which container holds which credential, and the fences."""
 
+import dataclasses
 import json
 import uuid
 from typing import Any
@@ -125,3 +126,11 @@ def test_the_secret_carries_token_prompt_and_metadata() -> None:
         "item_url": "https://live.example/sessions/s#work-items",
         "dispatch_id": str(DID),
     }
+
+
+def test_the_runner_image_is_pulled_with_the_registry_secret() -> None:
+    # git.apj.dev needs sign-in to pull, so the Job names the namespace's pull Secret.
+    assert "imagePullSecrets" not in pod()
+    spec = dataclasses.replace(SPEC, image_pull_secret="jarvis-live-registry-pull")
+    pulled = job_manifest(spec)["spec"]["template"]["spec"]
+    assert pulled["imagePullSecrets"] == [{"name": "jarvis-live-registry-pull"}]
