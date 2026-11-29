@@ -38,8 +38,13 @@ path-filtered workflows (`server-ci`, `web-ci`, `python-ci`, `macos-ci`, `deploy
    from live's GitHub App. Whole-overlay rules run with `conftest test --combine -n combined` (`combined.rego`): the fence
    ships with every channel, and a channel with dispatch on must wire the GitHub App into the Deployment.
    `deploy-ci.yml` still runs its original shell checks alongside.
+   The Flux tenant entries (`server/deploy/flux/k3s2/{live,lab}`, see `server/deploy/flux/README.md`) are rendered and
+   validated the same way, and `scripts/tdd/test_flux_tenant.py` checks their shape: today's overlay paths, the tenant
+   guardrails, no Namespace in the overlays, the owner email from 1Password, the egress allowance, and the PodMonitor,
+   dashboard and LAN ingest Service absorbed from np-home-homelab. With `HOMELAB_GITOPS_DIR` set it also runs
+   np-home-homelab's `scripts/flux_tenant_lint`; *Deploy CI*'s `flux-tenant-lint` job always does.
 5. **Evals:** `server/tests/evals` (copilot evals). Offline cases run always; `--live` cases need a real endpoint.
-6. **Not here:** `flux-local` (the Flux Kustomizations live in np-home-homelab) and prompt/skill linting (this repo has no skills).
+6. **Not here:** `flux-local` (the platform's stubs live in np-home-homelab) and prompt/skill linting (this repo has no skills).
    Android (`./gradlew testDebugUnitTest`) and Swift (`swift test`) run in `make test-all`/CI and are skipped locally without a JDK + Android SDK / macOS.
 
 ## Baselines (recorded 2026-10-12)

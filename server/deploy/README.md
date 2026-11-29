@@ -12,6 +12,12 @@ Both overlays share `k8s/base/`; each brings its own Ingress. Live is what you d
 real first, against real Postgres, real Whisper and real clients, before a release
 vouches for it. Lab may be broken at any time.
 
+The Flux objects that apply each overlay are moving here too: `flux/k3s2/{live,lab}/` is
+this repo's side of a Flux tenant, and np-home-homelab keeps one stub per channel. Until the
+homelab swaps to those stubs, its own `ai-jarvis-live` and `ai-jarvis-live-lab` still
+apply the overlays. See [`flux/README.md`](flux/README.md) and
+[`PLATFORM-HANDOFF.md`](PLATFORM-HANDOFF.md).
+
 ## How a change reaches the cluster
 
 1. **Feature PRs** change code and, when needed, the manifests (a new setting in
@@ -138,7 +144,8 @@ Lab data is disposable and is not backed up (its backup CronJob is suspended). T
 migration from a reverted change, do this in np-home-homelab or the cluster. Never do any
 of it to `jarvis-live`.
 
-1. `flux suspend kustomization ai-jarvis-live-lab`
+1. `flux suspend kustomization ai-jarvis-live-lab` (after the tenant swap:
+   `flux suspend kustomization -n jarvis-live-lab jarvis-live-lab`, and the same in step 5)
 2. `kubectl -n jarvis-live-lab scale deploy/jarvis-live --replicas=0`
 3. Drop and recreate the database: delete then re-apply the CNPG `Database`
    `jarvis-live-lab` (np-home-homelab `apps/storage/postgres-cluster`), or
@@ -152,8 +159,10 @@ of it to `jarvis-live`.
 The server exports Prometheus metrics (`jarvis_live_*`) on `JARVIS_LIVE_METRICS_PORT` (9100, the
 Service's `metrics` port). It is not the app port because each channel's Ingress routes the app
 port to the internet. Labels are closed sets (channel, tier, outcome, job source); never a session.
-np-home-homelab scrapes both channels and provisions the dashboard from
-`server/deploy/grafana/jarvis-live.json` (this repo owns it; the homelab keeps a copy).
+Each channel ships its own PodMonitor, and the dashboard is
+`k8s/tenant/live/dashboard-jarvis-live.json`, a Grafana-sidecar ConfigMap. Both are applied
+only through the Flux tenant entry ([`flux/README.md`](flux/README.md)); until np-home-homelab
+swaps to it, the homelab's own PodMonitor and copy of the dashboard are the ones in use.
 
 The server judges its own latency SLOs from the handoff's budget (`JARVIS_LIVE_SLO_*`, see
 `slo.py`) and pushes **one** Gotify message per sustained breach, then stays quiet until the
@@ -171,8 +180,9 @@ To see it work against lab: `jarvis-live replay --server <lab url> --token ... -
 
 This repository is public, so environment-private values stay in np-home-homelab:
 
-- `JARVIS_LIVE_OWNER_EMAIL` is patched into each channel's ConfigMap by its Flux
-  Kustomization (`ai-jarvis-live`, `ai-jarvis-live-lab`).
+- `JARVIS_LIVE_OWNER_EMAIL` comes from the 1Password item `jarvis-live-owner`
+  (`k8s/base/owner-email.yaml`). Until the homelab swaps to the tenant entry, its Flux
+  Kustomizations (`ai-jarvis-live`, `ai-jarvis-live-lab`) also still patch it in.
 - The Postgres roles and databases (`apps/storage/postgres-cluster`) and the DB
   ExternalSecrets (`apps/secrets`).
 - The TLS certificate reflector and the Pocket ID client registration. One client serves
@@ -186,7 +196,8 @@ Secret *values* live in 1Password. The `OnePasswordItem`s here only name the ite
 
 - Never push to `deploy/live` or `deploy/lab` by hand, and never edit the lab overlay's
   `newTag`. The workflow owns both branches. Use "Run workflow" instead.
-- The namespaces and PVCs carry `kustomize.toolkit.fluxcd.io/prune: disabled`. The PVCs are
+- The PVCs carry `kustomize.toolkit.fluxcd.io/prune: disabled` (the namespaces are the
+  homelab's tenant stubs', which carry it too). The PVCs are
   `freenas-nfs-csi` with reclaim `Delete`, so a pruned PVC is lost data. Keep the
   annotation on any new PVC; *Deploy CI* fails without it.
 - Do not hand-edit the image line. *Deploy CI* checks it matches the server version.
