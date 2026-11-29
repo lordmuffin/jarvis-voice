@@ -6,7 +6,9 @@ from typing import Any
 
 import pytest
 
-DASHBOARD = Path(__file__).resolve().parents[1] / "deploy/grafana/jarvis-live.json"
+DASHBOARD = (
+    Path(__file__).resolve().parents[1] / "deploy/k8s/tenant/live/dashboard-jarvis-live.json"
+)
 ROW = "LLM engine"
 SEATS = 8
 

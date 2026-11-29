@@ -7,12 +7,62 @@ name: Deploy CI
 
 on:
   pull_request:
-    paths: ["server/deploy/**", "release-please-config.json", ".release-please-manifest.json", ".github/workflows/deploy-ci.yml"]
+    paths: ["server/deploy/**", "release-please-config.json", ".release-please-manifest.json", ".github/workflows/deploy-ci.yml", "scripts/tdd/test_flux_tenant.py"]
   push:
     branches: [main]
-    paths: ["server/deploy/**", "release-please-config.json", ".release-please-manifest.json", ".github/workflows/deploy-ci.yml"]
+    paths: ["server/deploy/**", "release-please-config.json", ".release-please-manifest.json", ".github/workflows/deploy-ci.yml", "scripts/tdd/test_flux_tenant.py"]
 
 jobs:
+  # The platform's guardrails for a Flux tenant (np-home-homelab docs/flux-tenants.md
+  # §Guardrails 3), run over server/deploy/flux/k3s2: own-namespace refs only, no
+  # cluster-scoped kinds, wait only on a dependsOn target, timeout <= 5m, pinned images,
+  # kubeconform with the Flux CRD schemas. Forgejo only: homelab-gitops is private on
+  # git.apj.dev, read with the HOMELAB_GITOPS_READ_TOKEN Actions secret (a read-only
+  # token on that repo). Pinned to a commit so a rule change there can't turn this red
+  # with no change here; bump HOMELAB_GITOPS_SHA on purpose.
+  flux-tenant-lint:
+    runs-on: ubuntu-latest
+    env:
+      HOMELAB_GITOPS_SHA: 8157a8e6536689c53d86f471629001be2db0ec82
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+
+      - name: Check the read token is set
+        env:
+          TOKEN: ${{ secrets.HOMELAB_GITOPS_READ_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::Actions secret HOMELAB_GITOPS_READ_TOKEN is not set"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          repository: lordmuffin/homelab-gitops
+          ref: ${{ env.HOMELAB_GITOPS_SHA }}
+          token: ${{ secrets.HOMELAB_GITOPS_READ_TOKEN }}
+          path: homelab-gitops
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned kustomize + kubeconform
+        working-directory: homelab-gitops
+        run: bash scripts/tdd/install-tools.sh
+
+      - name: Flux tenant lint
+        working-directory: homelab-gitops
+        run: |
+          python3 -m pip install --quiet 'PyYAML==6.0.3'
+          python3 -m scripts.flux_tenant_lint --cluster k3s2 --root ../app --paths server/deploy/flux/k3s2
+
+      - name: Tenant tests, with the lint
+        working-directory: app
+        env:
+          HOMELAB_GITOPS_DIR: ${{ github.workspace }}/homelab-gitops
+          PATH_PREFIX: ${{ github.workspace }}/homelab-gitops/.tools/bin
+        run: PATH="$PATH_PREFIX:$PATH" python3 -m unittest discover -s scripts/tdd -p "test_*.py"
+
   manifests:
     runs-on: ubuntu-latest
     steps:

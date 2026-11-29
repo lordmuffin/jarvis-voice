@@ -7,6 +7,7 @@
 | `protocol/v1/` | Wire protocol spec, JSON Schemas, fixtures (shared by all components) |
 | `server/` | Jarvis Live backend (Python 3.12, uv, FastAPI), package `jarvis_live` |
 | `server/deploy/k8s/` | Kubernetes manifests Flux applies to the homelab cluster: `base/` shared, `jarvis-live/` = live channel (branch `deploy/live`), `jarvis-live-lab/` = lab channel (branch `deploy/lab`). See `server/deploy/README.md` |
+| `server/deploy/flux/k3s2/` | This repo's Flux objects as a Flux tenant (`live/`, `lab/`): the platform's stub applies them. See `server/deploy/flux/README.md` and `server/deploy/PLATFORM-HANDOFF.md` |
 | `web/` | Web dashboard (viewer): Vite + TypeScript + Preact, served by the server at `/` |
 | `macos/` | Jarvis Live macOS app (Swift, 0.12.0): `JarvisVoiceMac`, a SwiftUI menu-bar app with a live-session recorder (mic + system audio), a Copilot panel, a dictation HUD and a settings window, on the `JarvisLiveKit` Swift package. A working app, styled with Instrument (`Color.inst.*`, `InstType`), see `macos/README.md` |
 | `linux/` | Jarvis Voice for the Linux desktop (Python, package `jarvis_desktop`, command `jarvis-voice`): dictation, tray and Copilot panel for KDE Plasma on Wayland. Drives the headless client in `server/src/jarvis_live/client/` and is not a second client. Plan: `docs/plans/linux-desktop.md` |

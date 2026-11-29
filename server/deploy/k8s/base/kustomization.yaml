@@ -1,5 +1,5 @@
 # jarvis-live, shared by both release channels. Not applied on its own: Flux
-# applies an overlay, which sets the namespace and adds its Namespace object.
+# applies an overlay, which sets the namespace (the platform's tenant stub creates it).
 #
 #   ../jarvis-live/      live channel: namespace jarvis-live, live.apj.dev,
 #                        image pinned by release-please (deployment.yaml).
@@ -14,6 +14,7 @@ kind: Kustomization
 resources:
   - onepassword-items.yaml
   - secret-oidc.yaml
+  - owner-email.yaml
   - configmap.yaml
   - pvc-data.yaml
   - pvc-outbox.yaml
@@ -26,6 +27,7 @@ resources:
   - pvc-backups.yaml
   - cronjob-backup.yaml
   - streams.yaml
+  - egress.yaml
 # The backup CronJob runs the Deployment's image, so release-please's one version bump
 # moves both.
 replacements:

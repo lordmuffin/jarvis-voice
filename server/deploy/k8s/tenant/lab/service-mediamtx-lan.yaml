@@ -1,0 +1,42 @@
+# jarvis-live LAB stream ingest on the LAN: OBS and phones publish RTMP or SRT to
+# MediaMTX (../../base/streams.yaml, docs/obs.md), which is otherwise behind a ClusterIP
+# Service only. This makes it reachable from the LAN and the VPN, never the internet.
+# Moved from np-home-homelab apps/ai/jarvis-live-lab-ingest/service.yaml unchanged
+# (same name, so the tenant adopts the live object).
+#
+# - Only the publish ports. MediaMTX's RTSP (8554) and API (9997) are how the app reads
+#   streams; they stay inside the cluster (NetworkPolicy jarvis-live-mediamtx lets only
+#   the app reach them).
+# - No WAN DNAT on the homelab router, on purpose: a first-pool VIP is reachable from the
+#   LAN and NetBird/Tailscale, not from the internet, without one.
+# - Who may publish is the app's call (per-stream ingest keys, checked by its auth hook
+#   for every publish); this Service only makes the ports reachable.
+apiVersion: v1
+kind: Service
+metadata:
+  name: jarvis-live-mediamtx-lan
+  labels:
+    app: jarvis-live-mediamtx
+  annotations:
+    # MetalLB pool first-pool is 192.168.10.20-29, and the homelab records which
+    # Service holds each address (PLATFORM-HANDOFF.md): .28 is this one. Pick a new
+    # address only with the homelab's list in hand.
+    metallb.universe.tf/loadBalancerIPs: "192.168.10.28"
+    # A LAN address under a lab name, like dns.apj.dev: nothing outside the LAN or the
+    # VPN can reach it. Unproxied: Cloudflare carries neither RTMP nor SRT.
+    external-dns.alpha.kubernetes.io/hostname: jarvis-ingest.lab.apj.dev
+    external-dns.alpha.kubernetes.io/cloudflare-proxied: "false"
+    external-dns.alpha.kubernetes.io/ttl: "120"
+spec:
+  type: LoadBalancer
+  # Cluster, not Local. MetalLB announces first-pool only from the nodes on
+  # 192.168.10.0/24, and MediaMTX can run on any node: under Local, a pod on another
+  # node leaves no node allowed to announce, and the VIP goes silently dark on the LAN.
+  # The cost: logs show a node address, not the publisher's. Publishing is decided by
+  # ingest key, never by address.
+  externalTrafficPolicy: Cluster
+  selector:
+    app: jarvis-live-mediamtx
+  ports:
+    - { name: rtmp, port: 1935, targetPort: rtmp, protocol: TCP }
+    - { name: srt, port: 8890, targetPort: srt, protocol: UDP }

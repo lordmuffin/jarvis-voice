@@ -1,0 +1,26 @@
+# jarvis-live, LAB channel, as a Flux tenant (np-home-homelab docs/flux-tenants.md).
+#
+# The platform's stub (clusters/k3s2/tenants/jarvis-live-lab.yaml there) makes the
+# namespace jarvis-live-lab, the GitRepository `flux-tenant` on this repo's `deploy/lab`
+# branch and an entry Kustomization that applies this directory as ServiceAccount
+# flux-tenant. This replaces np-home-homelab's ai-jarvis-live-lab
+# (clusters/k3s2/ai/jarvis-live-lab.yaml) one for one, with the same differences as
+# ../live/jarvis-live.yaml: timeout 5m, no owner-email patch (1Password instead), and
+# no dependsOn on flux-system objects.
+#
+# deploy/lab moves on every push to main (server/deploy/README.md).
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: jarvis-live-lab
+spec:
+  serviceAccountName: flux-tenant
+  interval: 10m0s
+  retryInterval: 2m0s
+  timeout: 5m0s
+  path: ./server/deploy/k8s/jarvis-live-lab
+  prune: true
+  wait: false
+  sourceRef:
+    kind: GitRepository
+    name: flux-tenant

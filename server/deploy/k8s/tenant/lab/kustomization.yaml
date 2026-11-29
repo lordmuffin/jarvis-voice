@@ -1,0 +1,18 @@
+# What the lab channel needs from the cluster beyond the app itself, moved here from
+# np-home-homelab (server/deploy/PLATFORM-HANDOFF.md lists the files each came from):
+#
+#   ../podmonitor               Prometheus scrapes this channel's pods.
+#   service-mediamtx-lan.yaml   the LAN VIP for stream ingest (RTMP and SRT), lab only.
+#
+# The dashboard covers both channels and ships with live (../live).
+#
+# Applied only by the tenant entry (../../../flux/k3s2/lab), never through the channel
+# overlay ../../jarvis-live-lab, for the same reason as ../live: until the platform swap,
+# np-home-homelab still has its own copies. Fold this into ../../jarvis-live-lab once the
+# swap is done.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: jarvis-live-lab
+resources:
+  - ../podmonitor
+  - service-mediamtx-lan.yaml

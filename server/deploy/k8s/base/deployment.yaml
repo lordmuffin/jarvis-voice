@@ -83,6 +83,14 @@ spec:
                   name: jarvis-live-oidc
                   key: client_id
                   optional: true
+            # The owner's email (owner-email.yaml). Optional so the pod starts before the
+            # 1Password item exists; it only matters until the owner account is claimed.
+            - name: JARVIS_LIVE_OWNER_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: jarvis-live-owner
+                  key: email
+                  optional: true
             # jarvis-live-dpi: DPI_TOKEN_JARVIS field of np-home-homelab's pi-durable 1Password
             # item, synced into this namespace (onepassword-items.yaml). Optional so the pod
             # starts before that field exists; /v1/homelab/ask then just returns its fallback.
