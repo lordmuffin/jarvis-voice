@@ -5,7 +5,7 @@
     "jarvis-live",
     "slo"
   ],
-  "description": "Latency against the 2026-10-09 handoff budget, STT tier usage, copilot and final-note timing. Source: server/deploy/grafana/jarvis-live.json in lordmuffin/jarvis-voice.",
+  "description": "Latency against the 2026-10-09 handoff budget, STT tier usage, copilot and final-note timing. Source: server/deploy/k8s/tenant/live/dashboard-jarvis-live.json in lordmuffin/jarvis-voice.",
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 1,

@@ -1,0 +1,9 @@
+# Entry directory of the jarvis-live-lab tenant on k3s2 (lab channel). The platform's
+# entry Kustomization applies it with targetNamespace jarvis-live-lab. See ../../README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - jarvis-live-lab.yaml
+  # The PodMonitor and the LAN ingest Service, taken over from np-home-homelab. Here
+  # rather than in the channel overlay until the platform swap (../../../k8s/tenant/lab).
+  - ../../../k8s/tenant/lab

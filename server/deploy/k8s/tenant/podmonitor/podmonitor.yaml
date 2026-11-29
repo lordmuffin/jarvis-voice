@@ -1,0 +1,22 @@
+# Scrapes this channel's jarvis-live pods on their `metrics` port. The server serves
+# metrics on a port of its own, not the app port, because the Ingress routes the app port
+# to the internet. `release: kube-prometheus-stack` is what the chart's Prometheus selects
+# on, from any namespace (np-home-homelab apps/platform/feature-flags/podmonitor.yaml does
+# the same). Prometheus adds the `namespace` label that tells the channels apart, and the
+# dashboard's channel variable reads it, so nothing here may relabel it.
+#
+# Was one PodMonitor in `observability` covering both namespaces; a tenant can only write
+# its own namespace, so each channel now ships its own.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: jarvis-live
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app: jarvis-live
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
