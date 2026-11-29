@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.42.0](https://git.apj.dev/lordmuffin/jarvis-voice/compare/web-v0.41.0...web-v0.42.0) (2026-11-29)
+
+
 ## [0.41.0](https://github.com/lordmuffin/jarvis-voice/compare/web-v0.40.0...web-v0.41.0) (2026-11-05)
 
 
