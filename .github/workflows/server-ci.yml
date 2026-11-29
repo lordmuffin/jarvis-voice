@@ -19,6 +19,16 @@ jobs:
     defaults:
       run:
         working-directory: server
+    # Job containers have no Docker socket on Forgejo (homelab-gitops docs/forgejo.md), so
+    # testcontainers can't start Postgres. The runner starts it next to the job, and the tests
+    # use it through JARVIS_LIVE_TEST_DATABASE_URL (tests/conftest.py).
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+    env:
+      JARVIS_LIVE_TEST_DATABASE_URL: postgresql+asyncpg://postgres@postgres:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -26,24 +36,17 @@ jobs:
           enable-cache: true
           cache-dependency-glob: server/uv.lock
       - run: uv sync --frozen
-      # Uploaded recordings are decoded with ffmpeg (tests/test_upload.py).
-      - name: Install ffmpeg
-        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+      # Uploaded recordings are decoded with ffmpeg (tests/test_upload.py). tests/test_backup.py
+      # runs pg_dump/pg_restore of the service's major version (16) on the host; without them it
+      # falls back to `docker run`, which has no daemon here.
+      - name: Install ffmpeg and the Postgres 16 client
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg postgresql-client-16
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy src
-      # Anonymous registry pulls on shared runners are rate limited (HTTP 429). testcontainers
-      # swallows that and fails later with ImageNotFound, so pull here with retries instead.
-      - name: Pull Postgres test image
-        run: |
-          "$GITHUB_WORKSPACE/.github/scripts/pull-test-postgres.sh" "$JARVIS_LIVE_TEST_POSTGRES_IMAGE"
-        env:
-          JARVIS_LIVE_TEST_POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres:16-alpine
+      - name: Wait for Postgres
+        run: "$GITHUB_WORKSPACE/.github/scripts/wait-for-postgres.sh"
       - run: uv run pytest -q
-        env:
-          # Avoid Docker Hub's anonymous pull limit (and the Ryuk image pull) on shared runners.
-          JARVIS_LIVE_TEST_POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres:16-alpine
-          TESTCONTAINERS_RYUK_DISABLED: "true"
 
   notify-failure:
     if: failure() && github.ref == 'refs/heads/main'
