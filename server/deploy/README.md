@@ -24,7 +24,7 @@ apply the overlays. See [`flux/README.md`](flux/README.md) and
    `base/configmap.yaml`, a volume, resources) in the same PR. CI and the image smoke test
    run on the PR.
 2. **Merging to `main` deploys to lab.** The *Server Image* workflow builds
-   `ghcr.io/lordmuffin/jarvis-live:sha-<7>`. Its `deploy-lab` job then moves **`deploy/lab`**
+   `git.apj.dev/lordmuffin/jarvis-live:sha-<7>`. Its `deploy-lab` job then moves **`deploy/lab`**
    to that commit plus one generated commit (`chore(deploy): lab -> sha-<7>`) that pins the
    lab overlay to that image. Flux (`ai-jarvis-live-lab`) rolls lab a minute or two later,
    and lab's own database takes any new migration first. Gotify reports it as `[lab]`.

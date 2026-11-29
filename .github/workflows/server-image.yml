@@ -6,24 +6,34 @@ name: Server Image
 # each applying one overlay of server/deploy/k8s (see server/deploy/README.md):
 #
 #   deploy/lab   -> k8s/jarvis-live-lab, live.lab.apj.dev. Every push to main
-#                   builds :sha-<7>, and `deploy-lab` moves deploy/lab to that commit
-#                   plus one generated commit pinning the lab overlay to that image.
-#   deploy/live  -> k8s/jarvis-live, live.apj.dev. The release PR (release-please)
+#                   builds :sha-<7>, `smoke` checks it, and `deploy-lab` moves deploy/lab to
+#                   that commit plus one generated commit pinning the lab overlay to it.
+#   deploy/live  -> k8s/jarvis-live, live.apj.dev. The release PR (the Release PR workflow)
 #                   bumps the image tag; merging it pushes the release commit to main
 #                   (so lab gets it first) and tags server-vX.Y.Z. `promote` waits
 #                   until lab has that exact commit, gives its image the :X.Y.Z tag --
-#                   the same digest, not a rebuild -- and only then moves deploy/live,
+#                   the same manifest, not a rebuild -- and only then moves deploy/live,
 #                   so Flux never sees a tag before its image exists.
 #
 # "Run workflow" redeploys either channel: `tag` (an earlier server-v* release) rolls
 # live back; `lab_sha` (a commit on main) puts lab on that commit.
+#
+# Forgejo. Job containers have no Docker socket (homelab-gitops docs/forgejo.md), so images
+# are built with buildctl on the in-cluster rootless buildkitd over mutual TLS
+# (homelab-gitops docs/buildkit.md; the same shape as lordmuffin/tether's `image` job) and
+# pushed to the Forgejo registry, which the cluster pulls from without credentials. The
+# smoke tests run inside the pushed image as a job container. Channel moves are
+# scripts/deploy-channel.sh; a retag is a manifest copy through the registry API.
+# Secrets: BUILDKIT_CA, BUILDKIT_CERT, BUILDKIT_KEY (buildkitd client cert) and
+# REGISTRY_TOKEN (a lordmuffin token with write:package). The branch pushes use the run's
+# own token.
 
 on:
   pull_request:
-    paths: ["server/**", "web/**", "prompts/**", ".github/workflows/server-image.yml"]
+    paths: ["server/**", "web/**", "prompts/**", ".github/workflows/server-image.yml", "scripts/deploy-channel.sh"]
   push:
     branches: [main]
-    paths: ["server/**", "web/**", "prompts/**", ".github/workflows/server-image.yml"]
+    paths: ["server/**", "web/**", "prompts/**", ".github/workflows/server-image.yml", "scripts/deploy-channel.sh"]
     tags: ["server-v*"]
   workflow_dispatch:
     inputs:
@@ -37,113 +47,195 @@ on:
         type: string
 
 env:
-  IMAGE: ghcr.io/lordmuffin/jarvis-live
-  RUNNER_IMAGE: ghcr.io/lordmuffin/jarvis-dispatch-runner
+  IMAGE: git.apj.dev/lordmuffin/jarvis-live
+  RUNNER_IMAGE: git.apj.dev/lordmuffin/jarvis-dispatch-runner
+  BUILDKIT_VERSION: v0.33.1  # the daemon's version (homelab-gitops apps/services/buildkit)
+  BUILDKIT_SHA256: 4e044bcd62a0c0bbe6a8c94d73989de2bfe4c04dbc0f9d6021cf96b72cd1d965
 
 jobs:
   build:
-    # Release tags are not rebuilt: promote retags the image lab already ran.
+    # Release tags are not rebuilt: promote retags the image lab already ran. A PR builds
+    # both images (the Dockerfiles must still build) and pushes nothing.
     if: github.event_name != 'workflow_dispatch' && github.ref_type != 'tag'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
+    timeout-minutes: 40
+    outputs:
+      image: ${{ steps.tags.outputs.image }}
+      runner: ${{ steps.tags.outputs.runner }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Compute tag
+      - name: Compute tags
         id: tags
-        env:
-          SHA: ${{ github.sha }}
         run: |
-          echo "tag=${IMAGE}:sha-${SHA::7}" >> "$GITHUB_OUTPUT"
-          echo "runner=${RUNNER_IMAGE}:sha-${SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "image=${IMAGE}:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "runner=${RUNNER_IMAGE}:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then echo "push=false"; else echo "push=true"; fi >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up buildctl
+        env:
+          BUILDKIT_CA: ${{ secrets.BUILDKIT_CA }}
+          BUILDKIT_CERT: ${{ secrets.BUILDKIT_CERT }}
+          BUILDKIT_KEY: ${{ secrets.BUILDKIT_KEY }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -eu
+          for v in BUILDKIT_CA BUILDKIT_CERT BUILDKIT_KEY REGISTRY_TOKEN; do
+            [ -n "$(printenv "$v")" ] || { echo "::error::Actions secret $v is not set (see the top of this workflow)"; exit 1; }
+          done
+          curl -fsSLO "https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-amd64.tar.gz"
+          echo "${BUILDKIT_SHA256}  buildkit-${BUILDKIT_VERSION}.linux-amd64.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/tls" "$RUNNER_TEMP/docker"
+          tar -xzf "buildkit-${BUILDKIT_VERSION}.linux-amd64.tar.gz" -C "$RUNNER_TEMP" bin/buildctl
+          rm "buildkit-${BUILDKIT_VERSION}.linux-amd64.tar.gz"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          ( umask 077
+            printf '%s\n' "$BUILDKIT_CA" > "$RUNNER_TEMP/tls/ca.crt"
+            printf '%s\n' "$BUILDKIT_CERT" > "$RUNNER_TEMP/tls/tls.crt"
+            printf '%s\n' "$BUILDKIT_KEY" > "$RUNNER_TEMP/tls/tls.key"
+            # buildctl reads registry credentials client side and hands them to buildkitd
+            # per session.
+            auth=$(printf 'lordmuffin:%s' "$REGISTRY_TOKEN" | base64 -w0)
+            printf '{"auths":{"git.apj.dev":{"auth":"%s"}}}\n' "$auth" > "$RUNNER_TEMP/docker/config.json" )
 
       - name: Build${{ github.event_name != 'pull_request' && ' and push' || '' }}
-        uses: docker/build-push-action@v6
-        with:
-          context: server
-          # The dashboard sources and prompt templates live outside the context; see
-          # server/Dockerfile.
-          build-contexts: |
-            webctx=web
-            promptsctx=prompts
-          build-args: |
-            WEB_SRC=webctx
-            WEB_DIST_SOURCE=web-build
-            PROMPTS_SRC=promptsctx
-            PROMPTS_SOURCE=prompts-copy
-            GIT_SHA=${{ github.sha }}
-          platforms: linux/amd64
-          push: ${{ github.event_name != 'pull_request' }}
-          load: ${{ github.event_name == 'pull_request' }}
-          tags: ${{ steps.tags.outputs.tag }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Smoke test (read-only root)
-        if: github.event_name == 'pull_request'
         env:
-          TAG: ${{ steps.tags.outputs.tag }}
+          DOCKER_CONFIG: ${{ runner.temp }}/docker
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          PUSH: ${{ steps.tags.outputs.push }}
+          TAG: ${{ steps.tags.outputs.image }}
+          RUNNER_TAG: ${{ steps.tags.outputs.runner }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
         run: |
-          docker run --rm --read-only --tmpfs /tmp \
-            -e JARVIS_LIVE_DATA_DIR=/tmp/data -e JARVIS_LIVE_INDEX_DIR=/tmp/idx \
-            "$TAG" python -c "import jarvis_live.app"
-          docker run --rm "$TAG" test -f /app/web/dist/index.html
-          docker run --rm "$TAG" test -f /app/prompts/templates/work-item.md
-          docker run --rm "$TAG" ffmpeg -hide_banner -version  # decodes uploaded recordings
-          test "$(docker run --rm "$TAG" printenv JARVIS_LIVE_GIT_SHA)" = "${{ github.sha }}"
+          set -eu
+          tls="$RUNNER_TEMP/tls"
+          bk() {
+            buildctl --addr tcp://buildkitd.buildkit.svc.cluster.local:1234 \
+              --tlscacert "$tls/ca.crt" --tlscert "$tls/tls.crt" --tlskey "$tls/tls.key" \
+              --tlsservername buildkitd.buildkit.svc.cluster.local "$@"
+          }
+          # A brand-new runner pod can be refused for its first second or so, until
+          # kube-router admits its IP (homelab-gitops docs/buildkit.md §Clients).
+          for i in 1 2 3 4 5; do
+            bk debug workers >/dev/null && break
+            [ "$i" = 5 ] && exit 1
+            sleep 3
+          done
+          # A re-run of a commit keeps the images it already pushed: sha tags are never
+          # rebuilt, so lab and the release keep one digest.
+          exists() {
+            repo=${1#git.apj.dev/}; repo=${repo%%:*}
+            code=$(curl -s -o /dev/null -w '%{http_code}' -I -u "lordmuffin:$REGISTRY_TOKEN" \
+              -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+              "https://git.apj.dev/v2/${repo}/manifests/${1##*:}")
+            case "$code" in
+              200) return 0 ;;
+              404) return 1 ;;
+              *) echo "::error::git.apj.dev registry answered $code for $1"; exit 1 ;;
+            esac
+          }
+          out() {
+            if [ "$PUSH" = true ]; then echo "type=image,name=$1,push=true"; else echo "type=cacheonly"; fi
+          }
+          labels="--opt label:org.opencontainers.image.source=$SOURCE --opt label:org.opencontainers.image.revision=$GITHUB_SHA"
 
-      # The dispatch runner, same commit and tag as the server, which runs it by that tag
-      # (JARVIS_LIVE_GIT_SHA). The GHCR package must be public, like jarvis-live: the
-      # cluster pulls without credentials.
-      - name: Build dispatch runner${{ github.event_name != 'pull_request' && ' and push' || '' }}
-        uses: docker/build-push-action@v6
-        with:
-          context: server/dispatch-runner
-          platforms: linux/amd64
-          push: ${{ github.event_name != 'pull_request' }}
-          load: ${{ github.event_name == 'pull_request' }}
-          tags: ${{ steps.tags.outputs.runner }}
-          cache-from: type=gha,scope=dispatch-runner
-          cache-to: type=gha,mode=max,scope=dispatch-runner
+          if [ "$PUSH" = true ] && exists "$TAG"; then
+            echo "$TAG already exists; not rebuilding." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            # The dashboard sources and prompt templates live outside the context; they are
+            # named contexts (see server/Dockerfile).
+            # shellcheck disable=SC2086
+            bk build --frontend dockerfile.v0 \
+              --local context=server --local dockerfile=server \
+              --local webctx=web --opt context:webctx=local:webctx \
+              --local promptsctx=prompts --opt context:promptsctx=local:promptsctx \
+              --opt build-arg:WEB_SRC=webctx --opt build-arg:WEB_DIST_SOURCE=web-build \
+              --opt build-arg:PROMPTS_SRC=promptsctx --opt build-arg:PROMPTS_SOURCE=prompts-copy \
+              --opt build-arg:GIT_SHA="$GITHUB_SHA" \
+              --opt platform=linux/amd64 $labels \
+              --output "$(out "$TAG")" --metadata-file "$RUNNER_TEMP/server.json"
+            if [ "$PUSH" = true ]; then
+              echo "Pushed \`$TAG@$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/server.json")\`" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
 
-      - name: Smoke test the runner
-        if: github.event_name == 'pull_request'
-        env:
-          TAG: ${{ steps.tags.outputs.runner }}
-        run: |
-          docker run --rm --entrypoint claude "$TAG" --version
-          docker run --rm --entrypoint git "$TAG" --version
-          docker run --rm --entrypoint uv "$TAG" --version
-          code=0; docker run --rm "$TAG" >/dev/null || code=$?
-          test "$code" = 2  # no step given: prints usage
+          # The dispatch runner, same commit and tag as the server, which runs it by that
+          # tag (JARVIS_LIVE_GIT_SHA). The cluster pulls it without credentials.
+          if [ "$PUSH" = true ] && exists "$RUNNER_TAG"; then
+            echo "$RUNNER_TAG already exists; not rebuilding." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            # shellcheck disable=SC2086
+            bk build --frontend dockerfile.v0 \
+              --local context=server/dispatch-runner --local dockerfile=server/dispatch-runner \
+              --opt platform=linux/amd64 $labels \
+              --output "$(out "$RUNNER_TAG")" --metadata-file "$RUNNER_TEMP/runner.json"
+            if [ "$PUSH" = true ]; then
+              echo "Pushed \`$RUNNER_TAG@$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/runner.json")\`" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
 
-  deploy-lab:
-    # Every main push whose image built, or "Run workflow" with lab_sha.
-    if: >-
-      !cancelled()
-      && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success')
-          || (github.event_name == 'workflow_dispatch' && inputs.lab_sha != '' && inputs.tag == ''))
+      - name: Remove the credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/docker/config.json" "$RUNNER_TEMP/tls/tls.key"
+
+  # The smoke tests, inside the images just pushed (job containers: there is no Docker
+  # daemon to `docker run` them). Lab only gets images that passed. Run as root, because
+  # the runner writes its step scripts into the container.
+  smoke:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: ${{ needs.build.outputs.image }}
+      options: --user 0:0
+    env:
+      JARVIS_LIVE_DATA_DIR: /tmp/data
+      JARVIS_LIVE_INDEX_DIR: /tmp/idx
+    steps:
+      - name: The app imports, and the image carries the dashboard, prompts and ffmpeg
+        run: |
+          set -eu
+          python -c "import jarvis_live.app"
+          test -f /app/web/dist/index.html
+          test -f /app/prompts/templates/work-item.md
+          ffmpeg -hide_banner -version >/dev/null  # decodes uploaded recordings
+          test "$JARVIS_LIVE_GIT_SHA" = "$GITHUB_SHA"
+
+  smoke-runner:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: ${{ needs.build.outputs.runner }}
+      options: --user 0:0
+    steps:
+      - name: The runner has its tools and prints usage without a step
+        run: |
+          set -eu
+          claude --version
+          git --version
+          uv --version
+          code=0; python3 /usr/local/bin/jarvis-dispatch >/dev/null || code=$?
+          test "$code" = 2
+
+  deploy-lab:
+    # Every main push whose images built and passed the smoke tests, or "Run workflow"
+    # with lab_sha.
+    if: >-
+      !cancelled()
+      && ((github.event_name == 'push' && github.ref == 'refs/heads/main'
+           && needs.build.result == 'success' && needs.smoke.result == 'success'
+           && needs.smoke-runner.result == 'success')
+          || (github.event_name == 'workflow_dispatch' && inputs.lab_sha != '' && inputs.tag == ''))
+    needs: [build, smoke, smoke-runner]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     # One move of deploy/lab at a time, in order; never cancel one half-way.
     concurrency:
       group: deploy-lab
       cancel-in-progress: false
-    permissions:
-      contents: write
-      packages: read
     outputs:
       short: ${{ steps.resolve.outputs.short }}
       moved: ${{ steps.move.outputs.moved }}
@@ -157,61 +249,34 @@ jobs:
         env:
           REQUESTED: ${{ inputs.lab_sha || github.sha }}
         run: |
+          set -eu
+          git fetch -q --force origin '+refs/heads/*:refs/remotes/origin/*'
           sha=$(git rev-parse --verify "${REQUESTED}^{commit}")
-          if ! git merge-base --is-ancestor "$sha" origin/main; then
-            echo "::error::${REQUESTED} is not on main; lab only runs merged code"
-            exit 1
-          fi
-          if ! git cat-file -e "${sha}:server/deploy/k8s/jarvis-live-lab/kustomization.yaml" 2>/dev/null; then
-            echo "::error::${sha::7} predates the lab channel (no server/deploy/k8s/jarvis-live-lab)"
-            exit 1
-          fi
-          {
-            echo "sha=${sha}"
-            echo "short=${sha::7}"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          { echo "sha=${sha}"; echo "short=${sha::7}"; } >> "$GITHUB_OUTPUT"
 
       - name: Check the image exists
         env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
           SHORT: ${{ steps.resolve.outputs.short }}
-        run: docker manifest inspect "${IMAGE}:sha-${SHORT}" > /dev/null
+        run: |
+          set -eu
+          [ -n "$REGISTRY_TOKEN" ] || { echo "::error::Actions secret REGISTRY_TOKEN is not set"; exit 1; }
+          curl -fsS -o /dev/null -I -u "lordmuffin:$REGISTRY_TOKEN" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+            "https://git.apj.dev/v2/lordmuffin/jarvis-live/manifests/sha-${SHORT}" \
+            || { echo "::error::${IMAGE}:sha-${SHORT} does not exist"; exit 1; }
 
       - name: Move deploy/lab
         id: move
         env:
           SHA: ${{ steps.resolve.outputs.sha }}
-          SHORT: ${{ steps.resolve.outputs.short }}
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ github.event_name == 'workflow_dispatch' && 'dispatch' || 'push' }}
         run: |
-          # A push whose build finished after a newer commit's did must not drag lab
-          # backwards. ("Run workflow" may, on purpose.)
-          if [ "$EVENT" = push ] && git rev-parse -q --verify origin/deploy/lab > /dev/null; then
-            current=$(git rev-parse origin/deploy/lab^1)
-            if [ "$current" != "$SHA" ] && git merge-base --is-ancestor "$SHA" "$current"; then
-              echo "::notice::deploy/lab is already on newer ${current::7}; leaving it"
-              echo "moved=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          fi
-          git checkout -q --detach "$SHA"
-          overlay=server/deploy/k8s/jarvis-live-lab
-          NEW_TAG="sha-${SHORT}" yq -i \
-            '(.images[] | select(.name == strenv(IMAGE))).newTag = strenv(NEW_TAG)' \
-            "${overlay}/kustomization.yaml"
-          kubectl kustomize "$overlay" | grep -qF "image: ${IMAGE}:sha-${SHORT}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -q -m "chore(deploy): lab -> sha-${SHORT}" -- "${overlay}/kustomization.yaml"
-          git push --force origin "HEAD:refs/heads/deploy/lab"
-          echo "moved=true" >> "$GITHUB_OUTPUT"
-          echo "::notice::deploy/lab -> ${SHORT}; Flux applies it within a couple of minutes"
+          set -eu
+          git config user.name "forgejo-actions"
+          git config user.email "forgejo-actions@noreply.git.apj.dev"
+          scripts/deploy-channel.sh lab "$SHA" "$EVENT" | tee -a "$GITHUB_OUTPUT"
+          echo "::notice::Flux applies deploy/lab within a couple of minutes"
 
   promote:
     # A release tag (after lab has run it), or "Run workflow" with tag (rollback).
@@ -219,9 +284,9 @@ jobs:
       (github.ref_type == 'tag' && startsWith(github.ref_name, 'server-v'))
       || (github.event_name == 'workflow_dispatch' && inputs.tag != '' && inputs.lab_sha == '')
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      packages: write
+    timeout-minutes: 40
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
     steps:
@@ -231,36 +296,12 @@ jobs:
 
       - name: Resolve the release
         id: resolve
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          set -eu
           case "$TAG" in server-v*) ;; *) echo "::error::$TAG is not a server-v* tag"; exit 1 ;; esac
+          git fetch -q --force --tags origin '+refs/heads/*:refs/remotes/origin/*'
           sha=$(git rev-parse --verify "refs/tags/${TAG}^{commit}")
-          version="${TAG#server-v}"
-          # The manifests at that commit must pin exactly this release's image
-          # (k8s/base since the lab channel; k8s/jarvis-live before it).
-          pinned=false
-          for manifest in server/deploy/k8s/base/deployment.yaml server/deploy/k8s/jarvis-live/deployment.yaml; do
-            if git show "${sha}:${manifest}" 2>/dev/null | grep -Eq "image: ${IMAGE}:${version}( |$)"; then
-              pinned=true
-            fi
-          done
-          if [ "$pinned" != true ]; then
-            echo "::error::the manifests at ${TAG} do not pin ${IMAGE}:${version} (releases before the manifests moved here cannot be deployed this way)"
-            exit 1
-          fi
-          {
-            echo "tag=${TAG}"
-            echo "sha=${sha}"
-            echo "version=${version}"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          { echo "tag=${TAG}"; echo "sha=${sha}"; echo "version=${TAG#server-v}"; } >> "$GITHUB_OUTPUT"
 
       - name: Wait for lab to run this commit
         if: github.ref_type == 'tag'
@@ -270,40 +311,53 @@ jobs:
           # The release commit is also a push to main: its build makes :sha-<7> and
           # deploy-lab puts it on lab. Live only ever gets a commit lab has had.
           for _ in $(seq 1 50); do
-            git fetch -q origin deploy/lab 2>/dev/null || true
-            if docker manifest inspect "${IMAGE}:sha-${SHA::7}" > /dev/null 2>&1 \
-               && git rev-parse -q --verify origin/deploy/lab > /dev/null \
-               && git merge-base --is-ancestor "$SHA" origin/deploy/lab; then
+            git fetch -q --force origin '+refs/heads/*:refs/remotes/origin/*' 2>/dev/null || true
+            if scripts/deploy-channel.sh lab-has "$SHA"; then
               echo "lab has ${SHA::7}"
               exit 0
             fi
             sleep 30
           done
-          echo "::error::after 25 minutes lab still does not have ${SHA::7} (did its main build or deploy-lab fail?). Fix that, then re-run this job."
+          echo "::error::after 25 minutes lab still does not have ${SHA::7} (did its main build, smoke or deploy-lab fail?). Fix that, then re-run this job."
           exit 1
-
-      - uses: docker/setup-buildx-action@v3
-        if: github.ref_type == 'tag'
 
       - name: Tag lab's image as the release
         if: github.ref_type == 'tag'
         env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
           SHA: ${{ steps.resolve.outputs.sha }}
           VERSION: ${{ steps.resolve.outputs.version }}
-        run: docker buildx imagetools create -t "${IMAGE}:${VERSION}" "${IMAGE}:sha-${SHA::7}"
+        run: |
+          set -eu
+          [ -n "$REGISTRY_TOKEN" ] || { echo "::error::Actions secret REGISTRY_TOKEN is not set"; exit 1; }
+          api=https://git.apj.dev/v2/lordmuffin/jarvis-live/manifests
+          accept='application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'
+          curl -fsS -u "lordmuffin:$REGISTRY_TOKEN" -H "Accept: $accept" \
+            -D "$RUNNER_TEMP/headers" -o "$RUNNER_TEMP/manifest" "$api/sha-${SHA::7}"
+          ctype=$(tr -d '\r' < "$RUNNER_TEMP/headers" | awk -F': *' 'tolower($1) == "content-type" { t = $2 } END { print t }')
+          [ -n "$ctype" ] || { echo "::error::no Content-Type on jarvis-live:sha-${SHA::7}"; exit 1; }
+          curl -fsS -u "lordmuffin:$REGISTRY_TOKEN" -X PUT -H "Content-Type: $ctype" \
+            --data-binary "@$RUNNER_TEMP/manifest" "$api/$VERSION" -o /dev/null
+          echo "jarvis-live:$VERSION = jarvis-live:sha-${SHA::7}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Check the image exists
         env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
           VERSION: ${{ steps.resolve.outputs.version }}
-        run: docker manifest inspect "${IMAGE}:${VERSION}" > /dev/null
+        run: |
+          set -eu
+          curl -fsS -o /dev/null -I -u "lordmuffin:$REGISTRY_TOKEN" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+            "https://git.apj.dev/v2/lordmuffin/jarvis-live/manifests/${VERSION}" \
+            || { echo "::error::${IMAGE}:${VERSION} does not exist"; exit 1; }
 
       - name: Move deploy/live
         env:
-          SHA: ${{ steps.resolve.outputs.sha }}
-          TAG: ${{ steps.resolve.outputs.tag }}
+          EVENT: ${{ github.event_name == 'workflow_dispatch' && 'dispatch' || 'push' }}
         run: |
-          git push --force origin "${SHA}:refs/heads/deploy/live"
-          echo "::notice::deploy/live -> ${TAG} (${SHA::7}); Flux applies it within a couple of minutes"
+          set -eu
+          scripts/deploy-channel.sh live "$TAG" "$EVENT"
+          echo "::notice::Flux applies deploy/live within a couple of minutes"
 
   notify-lab:
     if: ${{ !cancelled() && needs.deploy-lab.result != 'skipped' && needs.deploy-lab.outputs.moved != 'false' }}

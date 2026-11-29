@@ -76,7 +76,7 @@ jobs:
       - name: Image pin matches the server version
         run: |
           version=$(jq -r .server .release-please-manifest.json)
-          want="image: ghcr.io/lordmuffin/jarvis-live:${version} # x-release-please-version"
+          want="image: git.apj.dev/lordmuffin/jarvis-live:${version} # x-release-please-version"
           if ! grep -qF "$want" server/deploy/k8s/base/deployment.yaml; then
             echo "::error file=server/deploy/k8s/base/deployment.yaml::expected the line \`$want\` (release-please bumps it; the marker must stay)"
             exit 1

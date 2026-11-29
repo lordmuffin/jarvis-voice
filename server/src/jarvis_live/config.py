@@ -332,7 +332,7 @@ class Settings(BaseSettings):
         if self.dispatch_image:
             return self.dispatch_image
         sha = self.git_sha.strip()
-        return f"ghcr.io/lordmuffin/jarvis-dispatch-runner:sha-{sha[:7]}" if sha else ""
+        return f"git.apj.dev/lordmuffin/jarvis-dispatch-runner:sha-{sha[:7]}" if sha else ""
 
     @property
     def notify_title_prefix(self) -> str:

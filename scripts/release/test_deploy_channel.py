@@ -150,6 +150,7 @@ class Channels(unittest.TestCase):
         return sha
 
     def test_live_waits_for_lab(self) -> None:
+        self.run_script("lab", self.second)  # lab is on the commit before the release
         self.release("0.42.0")
         r = self.run_script("live", "server-v0.42.0")
         self.assertNotEqual(r.returncode, 0)

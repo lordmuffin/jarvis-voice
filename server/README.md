@@ -216,6 +216,6 @@ produce no work items are not listened to: local-only, restricted, and other use
 | `JARVIS_LIVE_DISPATCH_REPOS` | Repos a run may target, same format as `WORK_REPOS`. Empty means the work repos. Lab: the sandbox only. |
 | `JARVIS_LIVE_GITHUB_APP_ID` / `_INSTALLATION_ID` / `_KEY_FILE` | The GitHub App that mints run tokens. |
 | `JARVIS_LIVE_DISPATCH_MODEL` | Default `claude-sonnet-5-5`. |
-| `JARVIS_LIVE_DISPATCH_IMAGE` | Overrides the runner image. Default: `ghcr.io/lordmuffin/jarvis-dispatch-runner:sha-<7>` of this server's commit (`JARVIS_LIVE_GIT_SHA`, baked in at build). |
+| `JARVIS_LIVE_DISPATCH_IMAGE` | Overrides the runner image. Default: `git.apj.dev/lordmuffin/jarvis-dispatch-runner:sha-<7>` of this server's commit (`JARVIS_LIVE_GIT_SHA`, baked in at build). |
 | `JARVIS_LIVE_DISPATCH_MAX_CONCURRENT` / `_DEADLINE_S` / `_POLL_S` | Defaults 1 / 3600 / 15. |
 | `JARVIS_LIVE_DISPATCH_OAUTH_SECRET` / `_MIRROR_PVC` / `_POSTGRES_IMAGE` / `_NODE_SELECTOR` | Defaults `claude-oauth` / `jarvis-dispatch-mirrors` / `postgres:16.4-alpine` / `kubernetes.io/arch=amd64`. |
