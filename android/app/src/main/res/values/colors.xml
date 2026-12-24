@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!--
-  App colours come from Instrument (@color/inst_*, vendored under src/instrument, day + night).
-  Only the launcher icon keeps a fixed colour: the mark is drawn on a dark tile in both themes.
--->
-<resources>
-    <color name="jv_launcher_bg">#0D1117</color> <!-- design-lint:ignore launcher tile is a fixed colour in both themes -->
-</resources>
