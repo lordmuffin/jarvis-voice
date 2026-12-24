@@ -15,16 +15,21 @@ concurrency:
   group: tdd-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Avoid Docker Hub's anonymous pull limit (and the Ryuk image pull) on shared runners.
-  JARVIS_LIVE_TEST_POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres:16-alpine
-  TESTCONTAINERS_RYUK_DISABLED: "true"
-
 jobs:
   test:
     name: make ${{ github.event_name == 'pull_request' && 'test' || 'test-all' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Forgejo job containers get no Docker socket, so testcontainers can't start Postgres:
+    # it runs as a service container and the tests use it through JARVIS_LIVE_TEST_DATABASE_URL.
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16-alpine
+        env:
+          # Throwaway per-job database.
+          POSTGRES_HOST_AUTH_METHOD: trust
+    env:
+      JARVIS_LIVE_TEST_DATABASE_URL: postgresql+asyncpg://postgres@postgres:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -49,18 +54,18 @@ jobs:
           distribution: temurin
           java-version: "17"
       - run: make deps
-      # Uploaded recordings are decoded with ffmpeg (server tests and the Playwright e2e).
-      - name: Install ffmpeg
-        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+      # Uploaded recordings are decoded with ffmpeg (server tests and the Playwright e2e). The
+      # backup tests need pg_dump/pg_restore of the test database's major version (16).
+      - name: Install ffmpeg and the Postgres 16 client
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg postgresql-client-16
 
       - name: make test
         if: github.event_name == 'pull_request'
         run: make test
 
-      - name: Pull Postgres test image
+      - name: Wait for Postgres
         if: github.event_name != 'pull_request'
-        run: |
-          "$GITHUB_WORKSPACE/.github/scripts/pull-test-postgres.sh" "$JARVIS_LIVE_TEST_POSTGRES_IMAGE"
+        run: '"$GITHUB_WORKSPACE/.github/scripts/wait-for-postgres.sh" postgres 5432'
       - name: Install Playwright browser
         if: github.event_name != 'pull_request'
         run: npx playwright install --with-deps chromium

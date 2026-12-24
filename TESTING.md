@@ -14,6 +14,9 @@ what is tested, how to run it, and where the gaps are.
 
 CI: `.github/workflows/tdd.yml` runs `make test` on PRs and `make test-all` on `main` and nightly. The per-component,
 path-filtered workflows (`server-ci`, `web-ci`, `python-ci`, `macos-ci`, `deploy-ci`, `build`) are unchanged.
+Forgejo job containers get no Docker socket, so CI can't use testcontainers: `tdd`, `server-ci` and `web-ci` run Postgres 16
+as a `services:` container, set `JARVIS_LIVE_TEST_DATABASE_URL` to it and wait with `.github/scripts/wait-for-postgres.sh`
+(checked by `scripts/tdd/test_ci_postgres.py`).
 
 ## What is tested, by tier
 
